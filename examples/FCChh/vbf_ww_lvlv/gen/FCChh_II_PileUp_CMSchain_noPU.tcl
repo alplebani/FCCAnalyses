@@ -4,26 +4,19 @@ set RandomSeed 123
 # Official Delphes card prepared by FCC-hh collaboration
 #
 #  Main authors:  Michele Selvaggi (CERN)
-#  Modified by Alberto Plebani (Cambridge)
 #
 #  Released on: July 27th, 2022
-#  Modified on: November 4th, 2026
+#
 #
 #  Configuration: FCC-hh Scenario II (nominal revisited)
 #
 #
 #   - removed DenseTrackFilter (not relevant only for pT> 5 TeV jet studies)
 #   - nominal CLD detector tracking efficiency
-#       -  https://indico.cern.ch/event/1064327/contributions/4893180/attachments/2452299/4204992/220601_FCCWeek_CLD_sailer.pdf
-#   - nominal FCChh detector tracking/muon resolution for scenario I
-#   - use DualRedoutCalorimeter module for simplicity:
-#      - ECAL is CMS crystals (test beam)
-#      - HCAL is DualReadout
 #   - BTagging (3WPs) shape based on latest ParticleNet Run II (still private):
 #      - nominal PNet will be scenario II, for scenario I(III) improve(degrade) btagging eff by +/-5%
 #   - TauTagging (3WPs) based on DeepJet CMS:
 #      - https://arxiv.org/pdf/2201.08458.pdf
-#   - Added PileUp
 #
 #   TODO:
 #
@@ -37,8 +30,28 @@ set RandomSeed 123
 # Order of execution of various modules
 #######################################
 
-set ExecutionPath {
+#######################################################################
+# FCChh_II_PileUp_CMSchain.tcl
+#   FCC-hh scenario II detector (official FCChh_II.tcl, |eta| < 6) with the
+#   pile-up chain of cards/delphes_card_CMS_PileUp.tcl:
+#   - PileUpMerger (<mu> = 0: no pile-up, reference for the <mu> = 1000 card)
+#   - calorimeter sees all tracks; TrackPileUpSubtractor (CHS) flags/removes
+#     charged pile-up on the final eflow tracks (EFlowTrackMerger)
+#   - EFlowMerger (CHS) -> jets, rho, ScalarHT, written EFlowTrack
+#   - EFlowMergerAllTracks (all tracks, PU flagged IsRecoPU) -> isolation, MET
+#   - Rho (grid median on CHS eflow) -> rho-corrected isolation and jets
+#   - JetPileUpSubtractor (rho x area) between FastJetFinder04 and JetEnergyScale
+#   - photons need pT > 10 GeV (soft pile-up photons pass the rho-corrected
+#     isolation and swamp UniqueObjectFinder)
+#   - only FastJetFinder04 (-> Jet) is run among the reco jet finders: the
+#     R = 0.2/0.8/1.5, calo and track jets are not written to EDM4hep and made
+#     the job ~6x slower at <mu> = 1000
+#   - output: Particle = hard process only (status 22 + 23); the full CHS
+#     particle flow (tracks, photons, neutral hadrons = all jet constituents);
+#     Electron, Muon, Jet (+ b/tau tags), MissingET, ScalarHT. No photons.
+#######################################################################
 
+set ExecutionPath {
   PileUpMerger
   ParticlePropagator
 
@@ -51,26 +64,32 @@ set ExecutionPath {
   MuonMomentumSmearing
 
   TrackMerger
-  TrackPileUpSubtractor
   ForwardLooperTracks
 
   Calorimeter
   EFlowTrackMerger
+
+  ElectronFilter
+  MuonFilter
+  TrackPileUpSubtractor
+
+  EFlowMergerAllTracks
   EFlowMerger
   EFlowFilter
+
+  Rho
 
   PhotonEfficiency
   PhotonIsolation
 
-  ElectronFilter
   ElectronEfficiency
   ElectronIsolation
 
-  MuonFilter
   MuonEfficiency
   MuonIsolation
 
   NeutrinoFilter
+
   MissingET
   GenMissingET
 
@@ -79,23 +98,13 @@ set ExecutionPath {
   GenJetFinder08
   GenJetFinder15
 
-  FastJetFinder02
   FastJetFinder04
-  FastJetFinder08
-  FastJetFinder15
 
-  TowerMerger
-  CaloJetFinder02
-  CaloJetFinder04
-  CaloJetFinder08
-  CaloJetFinder15
 
-  TrackJetFinder02
-  TrackJetFinder04
-  TrackJetFinder08
-  TrackJetFinder15
 
+  JetPileUpSubtractor
   JetEnergyScale
+
   JetFlavorAssociation
 
   BTaggingL
@@ -114,25 +123,32 @@ set ExecutionPath {
 
   UniqueObjectFinder
 
+  HardProcess22
+  HardProcess23
+  HardProcessParticles
+
   TreeWriter
 }
+
+#####################################
+# Track propagation to calorimeters
+#####################################
 
 ###############
 # PileUp Merger
 ###############
 
-# using HL-LHC parameters for now
 module PileUpMerger PileUpMerger {
   set InputArray Delphes/stableParticles
 
   set ParticleOutputArray stableParticles
   set VertexOutputArray vertices
 
-  # pre-generated minbias input file
-  set PileUpFile /eos/user/a/alpleban/FCC/Samples/MinBias/MinBias_1.pileup
-  
-  # average expected pile up
-  set MeanPileUp 200
+  # pre-generated minbias input file (full path: change on a new machine)
+  set PileUpFile /usera/plebani/FCC/Samples/MinBias_1.pileup
+
+  # average expected pile up (FCC-hh baseline)
+  set MeanPileUp 0
 
   # maximum spread in the beam direction in m
   set ZVertexSpread 0.25
@@ -140,14 +156,9 @@ module PileUpMerger PileUpMerger {
   # maximum spread in time in s
   set TVertexSpread 800E-12
 
-  # vertex smearing formula f(z,t) (z,t need to be respectively given in m,s) - {exp(-(t^2/160e-12^2/2))*exp(-(z^2/0.053^2/2))}
+  # vertex smearing formula f(z,t) (z,t in m,s); HL-LHC-like luminous region
   set VertexDistributionFormula {exp(-(t^2/160e-12^2/2))*exp(-(z^2/0.053^2/2))}
-
 }
-
-#####################################
-# Track propagation to calorimeters
-#####################################
 
 module ParticlePropagator ParticlePropagator {
   set InputArray PileUpMerger/stableParticles
@@ -342,7 +353,7 @@ module Merger TrackMerger {
 ######################
 
 module Efficiency ForwardLooperTracks  {
-  set InputArray TrackPileUpSubtractor/tracks
+  set InputArray TrackMerger/tracks
   set OutputArray tracks
   set UseMomentumVector false
 
@@ -359,7 +370,7 @@ module Efficiency ForwardLooperTracks  {
 #############
 module DualReadoutCalorimeter Calorimeter {
   set ParticleInputArray ParticlePropagator/stableParticles
-  set TrackInputArray TrackPileUpSubtractor/tracks
+  set TrackInputArray TrackMerger/tracks
 
   set TowerOutputArray towers
   set PhotonOutputArray photons
@@ -470,20 +481,7 @@ module PdgCodeFilter MuonFilter {
   add PdgCode {-13}
 }
 
-##########################
-# Track pile-up subtractor
-##########################
 
-module TrackPileUpSubtractor TrackPileUpSubtractor {
-# add InputArray InputArray OutputArray
-  add InputArray TrackMerger/tracks tracks
-
-  set VertexInputArray PileUpMerger/vertices
-  # assume perfect pile-up subtraction for tracks with |z| > fZVertexResolution
-  # Z vertex resolution in m
-
-  source dzResolutionVsP.tcl
-}
 
 ###################################################
 # Tower Merger (in case not using e-flow algorithm)
@@ -509,6 +507,40 @@ module Merger EFlowTrackMerger {
   set OutputArray eflowTracks
 }
 
+##########################
+# Track pile-up subtractor
+##########################
+
+# Runs on the final eflow tracks and modifies them in place: charged pile-up
+# tracks get IsRecoPU = 1 (seen by the isolation through EFlowMergerAllTracks)
+# and are left out of the output arrays (CHS).
+module TrackPileUpSubtractor TrackPileUpSubtractor {
+# add InputArray InputArray OutputArray
+  add InputArray EFlowTrackMerger/eflowTracks eflowTracks
+  add InputArray ElectronFilter/electrons electrons
+  add InputArray MuonFilter/muons muons
+
+  set VertexInputArray PileUpMerger/vertices
+
+  # tracks with |z - z_PV| > ZVertexResolution are removed as pile-up (in m)
+  # realistic FCC-hh z0 resolution vs (eta, energy):
+  source dzResolutionVsP.tcl
+  # idealised, as in the CMS card (0.1 mm everywhere):
+  # set ZVertexResolution 0.0001
+}
+
+##########################################################
+# EFlow merger, all tracks (incl. pile-up, flagged IsRecoPU)
+##########################################################
+
+module Merger EFlowMergerAllTracks {
+# add InputArray InputArray
+  add InputArray EFlowTrackMerger/eflowTracks
+  add InputArray Calorimeter/eflowPhotons
+  add InputArray Calorimeter/eflowNeutralHadrons
+  set OutputArray eflow
+}
+
 
 ####################
 # Energy flow merger
@@ -516,7 +548,7 @@ module Merger EFlowTrackMerger {
 
 module Merger EFlowMerger {
 # add InputArray InputArray
-  add InputArray EFlowTrackMerger/eflowTracks
+  add InputArray TrackPileUpSubtractor/eflowTracks
   add InputArray Calorimeter/eflowPhotons
   add InputArray Calorimeter/eflowNeutralHadrons
   set OutputArray eflow
@@ -528,13 +560,29 @@ module Merger EFlowMerger {
 ######################
 
 module PdgCodeFilter EFlowFilter {
-  set InputArray EFlowMerger/eflow
+  set InputArray EFlowMergerAllTracks/eflow
   set OutputArray eflow
 
   add PdgCode {11}
   add PdgCode {-11}
   add PdgCode {13}
   add PdgCode {-13}
+}
+
+#############
+# Rho pile-up
+#############
+
+module FastJetGridMedianEstimator Rho {
+  set InputArray EFlowMerger/eflow
+  set RhoOutputArray rho
+
+  # add GridRange rapmin rapmax drap dphi
+  add GridRange -6.0 -4.0 1.0 1.0
+  add GridRange -4.0 -2.5 1.0 1.0
+  add GridRange -2.5 2.5 1.0 1.0
+  add GridRange 2.5 4.0 1.0 1.0
+  add GridRange 4.0 6.0 1.0 1.0
 }
 
 
@@ -544,7 +592,7 @@ module PdgCodeFilter EFlowFilter {
 
 module Merger MissingET {
 # add InputArray InputArray
-  add InputArray EFlowMerger/eflow
+  add InputArray EFlowMergerAllTracks/eflow
   set MomentumOutputArray momentum
 }
 
@@ -751,6 +799,10 @@ module FastJetFinder FastJetFinder04 {
   set SymmetryCutSoftDrop 0.1
   set R0SoftDrop 0.4
 
+  # jet areas for JetPileUpSubtractor (ghosts up to |eta| = 6)
+  set AreaAlgorithm 5
+  set GhostEtaMax 6.0
+
   set JetPTMin 25.0
 }
 
@@ -913,7 +965,7 @@ module FastJetFinder CaloJetFinder15 {
 ##################
 
 module FastJetFinder TrackJetFinder02 {
-  set InputArray TrackPileUpSubtractor/tracks
+  set InputArray TrackMerger/tracks
 
   set OutputArray jets
 
@@ -938,7 +990,7 @@ module FastJetFinder TrackJetFinder02 {
 ##################
 
 module FastJetFinder TrackJetFinder04 {
-  set InputArray TrackPileUpSubtractor/tracks
+  set InputArray TrackMerger/tracks
 
   set OutputArray jets
 
@@ -964,7 +1016,7 @@ module FastJetFinder TrackJetFinder04 {
 ##################
 
 module FastJetFinder TrackJetFinder08 {
-  set InputArray TrackPileUpSubtractor/tracks
+  set InputArray TrackMerger/tracks
 
   set OutputArray jets
 
@@ -989,7 +1041,7 @@ module FastJetFinder TrackJetFinder08 {
 ##################
 
 module FastJetFinder TrackJetFinder15 {
-  set InputArray TrackPileUpSubtractor/tracks
+  set InputArray TrackMerger/tracks
 
   set OutputArray jets
 
@@ -1014,8 +1066,21 @@ module FastJetFinder TrackJetFinder15 {
 # Jet Energy Scale
 ##################
 
+###########################
+# Jet Pile-Up Subtraction
+###########################
+
+module JetPileUpSubtractor JetPileUpSubtractor {
+  set JetInputArray FastJetFinder04/jets
+  set RhoInputArray Rho/rho
+
+  set OutputArray jets
+
+  set JetPTMin 25.0
+}
+
 module EnergyScale JetEnergyScale {
-  set InputArray FastJetFinder04/jets
+  set InputArray JetPileUpSubtractor/jets
   set OutputArray jets
 
  # scale formula for jets
@@ -1051,7 +1116,7 @@ module Efficiency PhotonEfficiency {
   # set EfficiencyFormula {efficiency formula as a function of eta and pt}
 
   set EfficiencyFormula {
-  0.95 * (
+  0.95 * (pt > 10.0) * (
   (pt <= 1.0) * (0.00) + \
   (abs(eta) <= 2.5) * (pt > 1.0 && pt < 5.0)  * (0.80) +
   (abs(eta) <= 2.5) * (pt > 5.0 && pt < 10.0) * (0.90) +
@@ -1080,6 +1145,9 @@ module Isolation PhotonIsolation {
   set CandidateInputArray PhotonEfficiency/photons
   set IsolationInputArray EFlowFilter/eflow
 
+  set RhoInputArray Rho/rho
+  set useRhoCorrection true
+
   set OutputArray photons
 
   # veto isolation cand. based on proximity to input cand. -> turned out not to be needed
@@ -1099,7 +1167,7 @@ module Isolation PhotonIsolation {
 ###################
 
 module Efficiency ElectronEfficiency {
-  set InputArray ElectronFilter/electrons
+  set InputArray TrackPileUpSubtractor/electrons
   set OutputArray electrons
 
   # set EfficiencyFormula {efficiency formula as a function of eta and pt}
@@ -1133,6 +1201,9 @@ module Isolation ElectronIsolation {
   set CandidateInputArray ElectronEfficiency/electrons
   set IsolationInputArray EFlowFilter/eflow
 
+  set RhoInputArray Rho/rho
+  set useRhoCorrection true
+
   set OutputArray electrons
 
   # veto isolation cand. based on proximity to input cand. -> turned out not to be needed
@@ -1154,7 +1225,7 @@ module Isolation ElectronIsolation {
 ###################
 
 module Efficiency MuonEfficiency {
-  set InputArray MuonFilter/muons
+  set InputArray TrackPileUpSubtractor/muons
   set OutputArray muons
 
   # set EfficiencyFormula {efficiency formula as a function of eta and pt}
@@ -1188,6 +1259,9 @@ module Efficiency MuonEfficiency {
 module Isolation MuonIsolation {
   set CandidateInputArray MuonEfficiency/muons
   set IsolationInputArray EFlowFilter/eflow
+
+  set RhoInputArray Rho/rho
+  set useRhoCorrection true
 
   set OutputArray muons
 
@@ -1602,57 +1676,47 @@ module UniqueObjectFinder UniqueObjectFinder {
 # ROOT tree writer
 ##################
 
+###########################################################
+# Reduced output: only what analysis_stage1.py reads
+###########################################################
+
+# hard-process generator record: status 22 (intermediate W+-, used by the
+# analysis) and 23 (outgoing quarks/leptons/neutrinos)
+module PdgCodeFilter HardProcess22 {
+  set InputArray Delphes/allParticles
+  set OutputArray particles
+  set RequireStatus true
+  set Status 22
+}
+
+module PdgCodeFilter HardProcess23 {
+  set InputArray Delphes/allParticles
+  set OutputArray particles
+  set RequireStatus true
+  set Status 23
+}
+
+module Merger HardProcessParticles {
+  add InputArray HardProcess22/particles
+  add InputArray HardProcess23/particles
+  set OutputArray particles
+}
+
 module TreeWriter TreeWriter {
 # add Branch InputArray BranchName BranchClass
-  add Branch Delphes/allParticles Particle GenParticle
-
-  add Branch GenMissingET/momentum GenMissingET MissingET
-
-  #add Branch TrackPileUpSubtractor/tracks Track Track
-  #add Branch TowerMerger/towers Tower Tower
-
-  #Temporary addition for manual isoVar validation/recalculation
-  # add Branch EFlowFilter/eflow ParticleFlowCandidates ParticleFlowCandidate 
-
-  add Branch EFlowTrackMerger/eflowTracks EFlowTrack Track
+# Output: hard-process generator record + full CHS particle flow (jet
+# constituents) + analysis objects. Not written: the full generator record
+# (add Branch Delphes/allParticles Particle GenParticle) and photons
+# (add Branch UniqueObjectFinder/photons Photon Photon).
+  add Branch HardProcessParticles/particles Particle GenParticle
+  # CHS particle flow = the jet inputs: every Jet constituent is linked
+  add Branch TrackPileUpSubtractor/eflowTracks EFlowTrack Track
   add Branch Calorimeter/eflowPhotons EFlowPhoton Tower
   add Branch Calorimeter/eflowNeutralHadrons EFlowNeutralHadron Tower
 
-  add Branch UniqueObjectFinder/photons Photon Photon
   add Branch UniqueObjectFinder/electrons Electron Electron
   add Branch UniqueObjectFinder/muons Muon Muon
-  add Branch UniqueObjectFinder/jets Jet Jet 
-
-  #collections for objects before isolation and uniqueobjectfinder
-  add Branch PhotonEfficiency/photons PhotonNoIso Photon
-  add Branch ElectronEfficiency/electrons ElectronNoIso Electron
-  add Branch MuonEfficiency/muons MuonNoIso Muon
-  add Branch JetEnergyScale/jets JetNoIso Jet
-
-  #collections for objects after isolation but before uniqueobjectfinder -> not needed?
-  # add Branch PhotonIsolation/photons PhotonNoOR Photon
-  # add Branch ElectronIsolation/electrons ElectronNoOR Electron
-  # add Branch MuonIsolation/muons MuonNoOR Muon
-
-  add Branch GenJetFinder02/jets GenJet02 Jet
-  add Branch GenJetFinder04/jets GenJet04 Jet
-  add Branch GenJetFinder08/jets GenJet08 Jet
-  add Branch GenJetFinder15/jets GenJet15 Jet
-
-  add Branch FastJetFinder02/jets ParticleFlowJet02 Jet
-  add Branch FastJetFinder04/jets ParticleFlowJet04 Jet
-  add Branch FastJetFinder08/jets ParticleFlowJet08 Jet
-  add Branch FastJetFinder15/jets ParticleFlowJet15 Jet
-
-  add Branch CaloJetFinder02/jets CaloJet02 Jet
-  add Branch CaloJetFinder04/jets CaloJet04 Jet
-  add Branch CaloJetFinder08/jets CaloJet08 Jet
-  add Branch CaloJetFinder15/jets CaloJet15 Jet
-
-  add Branch TrackJetFinder02/jets TrackJet02 Jet
-  add Branch TrackJetFinder04/jets TrackJet04 Jet
-  add Branch TrackJetFinder08/jets TrackJet08 Jet
-  add Branch TrackJetFinder15/jets TrackJet15 Jet
+  add Branch UniqueObjectFinder/jets Jet Jet
 
   add Branch MissingET/momentum MissingET MissingET
   add Branch ScalarHT/energy ScalarHT ScalarHT

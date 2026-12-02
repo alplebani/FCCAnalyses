@@ -19,7 +19,8 @@ def get_args():
     parser.add_argument('-f', '--folder', type=str, help='Name of the folder inside condor/ for the submission and log files.', required=True)
     parser.add_argument('-p', '--process', type=str, help='Process (sample folder under analysis_config.input_dir) to run stage 1 on.', default='mg_pp_vbf_ww_lvlv_5f_84TeV_TrackCov')
     parser.add_argument('--key4hep-setup', type=str, help='key4hep setup command + options (must match the FCCAnalyses build).', default='/cvmfs/sw.hsf.org/key4hep/setup.sh -r 2024-10-03')
-    parser.add_argument('--flavour', type=str, help='lxplus JobFlavour.', default='espresso')
+    parser.add_argument('--stage1-script', type=str, help='Stage-1 analysis script (in this folder).', default='analysis_stage1.py')
+    parser.add_argument('--output-dir', type=str, help='Base output folder; the stage-1 chunks go to <output-dir>/<process>/ (default: analysis_config.stage1_output).', default=None)
     parser.add_argument('--retry', help='Flag that determines whether you want to retry the jobs without "Job FINISHED"', action='store_true', default=False)
     args = parser.parse_args()
     return args
@@ -98,7 +99,6 @@ def main(args, folder, log_folder, error_folder, output_folder, input_files, sta
         f.write("request_memory = ifThenElse(MemoryUsage =!= undefined, MAX({MemoryUsage * 3/2, 2000}), 2000)\n")
         f.write("periodic_release = (HoldReasonCode == 34) && (NumJobStarts < 3)\n")
         f.write("request_CPUs = 1\n")
-        f.write(f'+JobFlavour = "{args.flavour}"\n')
         f.write("max_retries = 2\n")
         name = f'vbf_ww_lvlv_{args.folder}'
         if args.retry:
@@ -112,7 +112,6 @@ def main(args, folder, log_folder, error_folder, output_folder, input_files, sta
         f.write(f"error  = {error_folder}/$(JOB).txt\n")
         f.write(f"output = {output_folder}/$(JOB).txt\n")
         f.write("getenv = False\n")
-        f.write('MY.WantOS = "el9"\n')
         f.write("\n")
         f.write("#####################\n")
         f.write("### Queue jobs ###\n")
@@ -122,11 +121,9 @@ def main(args, folder, log_folder, error_folder, output_folder, input_files, sta
             f.write(f'    {key}, {value}\n')
         f.write(")\n")
 
-    # submission files on /eos need the EosSubmit schedds (what "module load lxbatch/eossubmit" sets)
-    eos_env = dict(os.environ, _myschedd_POOL='eossubmit', _condor_CONDOR_HOST='tweetybird04.cern.ch, tweetybird03.cern.ch')
     print(f'Submitting {len(jobs)} jobs with command: condor_submit {sub_file}')
-    subprocess.run(['condor_submit', sub_file], cwd=folder, env=eos_env, check=True)
-    subprocess.run(['condor_q'], env=eos_env)
+    subprocess.run(['condor_submit', sub_file], cwd=folder, check=True)
+    subprocess.run(['condor_q'])
 
 
 if __name__ == "__main__":
@@ -135,7 +132,7 @@ if __name__ == "__main__":
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     fcc_dir = os.path.abspath(os.path.join(base_dir, '..', '..', '..'))
-    stage1_script = os.path.join(base_dir, 'analysis_stage1.py')
+    stage1_script = os.path.join(base_dir, args.stage1_script)
     folder = os.path.join(base_dir, 'condor', args.folder)
 
     # analysis_config only holds plain values, safe to import here
@@ -143,7 +140,7 @@ if __name__ == "__main__":
     from vbf_ww_lvlv import analysis_config
 
     input_files = sorted(glob.glob(os.path.join(analysis_config.input_dir, args.process, '*.root')))
-    stage1_dir = os.path.join(analysis_config.stage1_output, args.process)
+    stage1_dir = os.path.join(args.output_dir or analysis_config.stage1_output, args.process)
 
     log_folder = os.path.join(folder, 'logs')
     error_folder = os.path.join(folder, 'errors')

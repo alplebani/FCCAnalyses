@@ -43,7 +43,7 @@ class Analysis():
         self.use_data_source = False
 
         # Optional: test file used with `fccanalysis run ... --test`
-        self.test_file = "/eos/user/a/alpleban/FCC/FCCAnalyses/examples/FCChh/vbf_ww_lvlv/samples/mg_pp_vbf_ww_lvlv_5f_84TeV/events_015959360.edm4hep.root"
+        self.test_file = "/raid/atlas/plebani/FCC/samples/mg_pp_vbf_ww_lvlv_5f_84TeV_TrackCov/events_015959360.edm4hep.root"
 
     # Mandatory: analyzers function to define the analysis graph, please make
     # sure you return the dataframe, in this example it is dframe2

@@ -84,11 +84,22 @@ mkdir -p "${OUTPUT_DIR}"
 # DelphesPythia8_EDM4HEP refuses to overwrite an existing output file (e.g. from a killed job)
 rm -f "${TMP_FILE}"
 
+# k4SimDelphes prints one "No matching ReconstructedParticle was found for a Jet
+# constituent" warning per jet constituent that is not written out. With a card
+# that writes a reduced output (e.g. FCChh_II_PileUp_CMSchain.tcl) that is ~17k
+# lines per event at <mu> = 1000, i.e. GBs of stderr per job. Strip them from
+# stderr and print their total at the end instead: a count far from the usual one
+# still flags a missing collection. Records are split on \r as well as \n, so
+# the "** N events processed\r" progress counter shows up in the log as it runs.
 DelphesPythia8_EDM4HEP \
     "${DELPHES_CARD}" \
     "${K4SIMDELPHES}/edm4hep_output_config.tcl" \
     "${CARD}" \
-    "${TMP_FILE}"
+    "${TMP_FILE}" \
+    2> >(awk -v RS='\r|\n' '{ c += gsub(/\*\*\*\* WARNING: No matching ReconstructedParticle was found for a Jet constituent/, "") }
+              length($0) { print; fflush() }
+              END { if (c) print "[run_fragment.sh] suppressed " c " k4SimDelphes \"No matching ReconstructedParticle ... Jet constituent\" warnings" }' >&2)
+wait $! 2>/dev/null || true   # let the stderr filter finish
 mv "${TMP_FILE}" "${OUTPUT_FILE}"
 
 echo "Wrote ${OUTPUT_FILE}"

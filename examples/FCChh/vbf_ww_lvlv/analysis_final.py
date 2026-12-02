@@ -16,7 +16,7 @@ for proc in analysis_config.process_list:
 # Central cross-section dictionary (fallback lookup for any process not
 # covered by procDictAdd below - our process isn't in it, but fccanalysis
 # requires this variable to point at a readable file regardless).
-procDict = '/eos/experiment/fcc/hh/utils/FCCDicts/FCChh_procDict_fcc_v07_II.json'
+procDict = '/cvmfs/fcc.cern.ch/FCCDicts/FCChh_procDict_fcc_v06_II.json'
 
 # Cross section for mg_pp_vbf_ww_lvlv_5f_84TeV: read off the "Integrated
 # weight (pb)" line Pythia8 prints from the LHEF header when showering any
@@ -34,6 +34,9 @@ procDictAdd = {
 }
 # same LHE events, only the Delphes card differs
 procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV_TrackCov'] = dict(procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV'])
+procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV_PU200'] = dict(procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV'])
+procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV_PU1000_FCChh'] = dict(procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV'])
+procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV_PU0_FCChh'] = dict(procDictAdd['mg_pp_vbf_ww_lvlv_5f_84TeV'])
 
 # Expected integrated luminosity (FCC-hh baseline), in pb-1
 intLumi = 30e+06
@@ -87,7 +90,7 @@ defineList = {
 #  - m_emu > 80 GeV: suppresses VBF H->WW
 #  - MET > 15 GeV: Drell-Yan
 #  - no loose b-jet: ttbar / tW
-#  - exactly two jets (ATLAS 2-jet region, used for the comparison plots)
+#  - at least two jets (ATLAS 2-jet region requires exactly two)
 #  - lepton centrality zeta > 0.5
 #  - m_jj > 500 GeV (ATLAS fiducial region; the SR itself uses an NN)
 cutList = {}
@@ -96,15 +99,15 @@ cutList['sel1_lep'] = '(m_ll > 0) && (el1_pt > 27.) && (mu1_pt > 27.)'
 cutList['sel2_mll'] = cutList['sel1_lep'] + ' && (m_ll > 80.)'
 cutList['sel3_met'] = cutList['sel2_mll'] + ' && (MET[0] > 15.)'
 cutList['sel4_bveto'] = cutList['sel3_met'] + ' && (n_bjets_loose == 0)'
-cutList['sel5_njets'] = cutList['sel4_bveto'] + ' && (n_jets == 2)'
+cutList['sel5_njets'] = cutList['sel4_bveto'] + ' && (n_jets >= 2)'
 cutList['sel6_zeta'] = cutList['sel5_njets'] + ' && (zeta > 0.5)'
 cutList['sel7_mjj'] = cutList['sel6_zeta'] + ' && (m_jj[0] > 500.)'
 
 # Dictionary for the output variable/histograms. "name" = branch name in the
 # input file, "title" = x-axis label, "bin"/"xmin"/"xmax" the binning.
 histoList = {
-    'n_jets': {'title': 'Number of jets', 'bin': 10, 'xmin': 0, 'xmax': 10},
-    'n_centraljets': {'title': 'Number of central jets (|#eta|<2.5)', 'bin': 10, 'xmin': 0, 'xmax': 10},
+    'n_jets': {'title': 'Number of jets', 'bin': 60, 'xmin': 0, 'xmax': 60},  # up to ~50 at <mu> = 1000
+    'n_centraljets': {'title': 'Number of central jets (|#eta|<2.5)', 'bin': 30, 'xmin': 0, 'xmax': 30},
     'n_bjets': {'title': 'Number of medium b-jets', 'bin': 10, 'xmin': 0, 'xmax': 10},
     'n_bjets_loose': {'title': 'Number of loose b-jets', 'bin': 10, 'xmin': 0, 'xmax': 10},
     'j1_pt': {'title': 'Leading jet p_{T} [GeV]', 'bin': 100, 'xmin': 0, 'xmax': 500},

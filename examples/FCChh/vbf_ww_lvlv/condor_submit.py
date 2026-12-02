@@ -16,13 +16,13 @@ def get_args():
 
     parser = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument('-f', '--folder', type=str, help='Name of the folder inside condor/ for the submission and log files.', required=True)
-    parser.add_argument('-o', '--output', type=str, help='Output directory for the .edm4hep.root files.', default='/eos/home-a/alpleban/FCC/vbf_ww_lvlv/samples/mg_pp_vbf_ww_lvlv_5f_84TeV_TrackCov')
+    parser.add_argument('-o', '--output', type=str, help='Output directory for the .edm4hep.root files.', default='/raid/atlas/plebani/FCC/samples/mg_pp_vbf_ww_lvlv_5f_84TeV_TrackCov')
     parser.add_argument('-i', '--input', type=str, help='List of LHE fragments, one per line (default: condor/fragments.txt).', default=None)
     parser.add_argument('--delphes-card', type=str, help='Delphes card (default: gen/run_fragment.sh default).', default=None)
     parser.add_argument('--key4hep-setup', type=str, help='key4hep setup command + options (default: gen/run_fragment.sh default).', default=None)
-    parser.add_argument('--flavour', type=str, help='lxplus JobFlavour.', default='workday')
     parser.add_argument('--events-per-job', type=int, help='Split each fragment into jobs of this many events (default: one job per fragment, events from the .cmd card).', default=None)
     parser.add_argument('--events-per-fragment', type=int, help='Events in each LHE fragment (only used with --events-per-job).', default=10000)
+    parser.add_argument('--request-memory', type=int, help='Initial memory request per job in MB (held jobs are released with 1.5x their measured usage).', default=2000)
     parser.add_argument('--retry', help='Flag that determines whether you want to retry the jobs that did not print "Job FINISHED" (failed or killed)', action='store_true', default=False)
     args = parser.parse_args()
     return args
@@ -138,8 +138,8 @@ def main(args, folder, log_folder, error_folder, output_folder, input_list, run_
         f.write("###################\n")
         f.write(f"executable = {bash_file}\n")
         f.write('arguments = $(LHEFILE) $(NEVENTS) $(SKIP)\n' if split else 'arguments = $(LHEFILE)\n')
-        # start at 2 GB and, if the job is held for exceeding memory, release it with 1.5x its measured usage
-        f.write("request_memory = ifThenElse(MemoryUsage =!= undefined, MAX({MemoryUsage * 3/2, 2000}), 2000)\n")
+        # start at --request-memory (default 2 GB) and, if the job is held for exceeding memory, release it with 1.5x its measured usage
+        f.write(f"request_memory = ifThenElse(MemoryUsage =!= undefined, MAX({{MemoryUsage * 3/2, {args.request_memory}}}), {args.request_memory})\n")
         # hold jobs that have been running > 2h while using < 5% CPU
         f.write("periodic_hold = (JobStatus == 2) && (time() - EnteredCurrentStatus > 7200) && (RemoteUserCpu < 0.05 * (time() - EnteredCurrentStatus))\n")
         f.write('periodic_hold_reason = "Stuck: running > 2h with < 5% CPU"\n')
@@ -147,7 +147,6 @@ def main(args, folder, log_folder, error_folder, output_folder, input_list, run_
         # release (up to 3 starts) after: memory exceeded (34), stuck job (subcode 42), input transfer failure (13)
         f.write("periodic_release = ((HoldReasonCode == 34) || (HoldReasonCode == 3 && HoldReasonSubCode == 42) || (HoldReasonCode == 13)) && (NumJobStarts < 3)\n")
         f.write("request_CPUs = 1\n")
-        f.write(f'+JobFlavour = "{args.flavour}"\n')
         f.write("max_retries = 2\n")
         name = f'vbf_ww_lvlv_{args.folder}'
         if args.retry:
@@ -161,7 +160,6 @@ def main(args, folder, log_folder, error_folder, output_folder, input_list, run_
         f.write(f"error  = {error_folder}/$(FRAGMENT).txt\n")
         f.write(f"output = {output_folder}/$(FRAGMENT).txt\n")
         f.write("getenv = False\n")
-        f.write('MY.WantOS = "el9"\n')
         f.write("\n")
         f.write("#####################\n")
         f.write("### Queue jobs ###\n")
@@ -176,12 +174,10 @@ def main(args, folder, log_folder, error_folder, output_folder, input_list, run_
                 f.write(f'    {key}, {lhe}\n')
         f.write(")\n")
 
-    # submission files on /eos need the EosSubmit schedds (what "module load lxbatch/eossubmit" sets),
-    # and the job's cwd is the submission folder
-    eos_env = dict(os.environ, _myschedd_POOL='eossubmit', _condor_CONDOR_HOST='tweetybird04.cern.ch, tweetybird03.cern.ch')
     print(f'Submitting {len(jobs)} jobs with command: condor_submit {sub_file}')
-    subprocess.run(['condor_submit', sub_file], cwd=folder, env=eos_env, check=True)
-    subprocess.run(['condor_q'], env=eos_env)
+    # the job's cwd is the submission folder
+    subprocess.run(['condor_submit', sub_file], cwd=folder, check=True)
+    subprocess.run(['condor_q'])
 
 
 if __name__ == "__main__":
